@@ -57,6 +57,18 @@
 - TBD 공개 접근, 브래킷 동기화/보정 경합, Swiss 누락 데이터 E2E 검증
 - 임시 DB fixture 제거 후 완료 처리
 
+검증 기록 (2026-12-03, 일회용 PostgreSQL 17 컨테이너 — 운영·개발 DB 미사용):
+
+- [x] 신규 설치: 실제 앱 jar 로 Flyway V1~V29 적용 + `ddl-auto=validate` 기동 성공
+- [x] 기존 DB 업그레이드: V28 + 합성 데이터 → V29 적용, 기존 노드 `match_origin=AUTO`, UNIQUE·CHECK 3종 위반 거절 확인
+- [x] 중복 연결 데이터: 사전 확인 쿼리가 중복 검출, V29 는 UNIQUE 생성 실패 후 전체 롤백 (컬럼·감사 테이블 미생성, 기존 인덱스 유지)
+- [x] 단계 잠금 실DB: `StageLockIntegrationTest`, `CompetitionStageRepositoryTest` PostgreSQL(Flyway+validate)에서 통과, 감사 행 기록 확인
+- [x] B5 API E2E (실DB): 미인증 401, 후보 목록, 같은 tournament 연결, 자연 연결·다른 tournament·미확인 거절, 확인 후 연결, 중복 409, 해제, 시리즈·리그 필터, 초기화 — 감사 4행 관리자 ID·전후 값·note 확인
+- [ ] PandaScore `/tournaments/{id}/matches` 실호출 — API 키(.env) 필요, 사용자 실행
+- [ ] 브래킷·스위스 coverage 어드민 화면 E2E — PandaScore 실데이터 필요
+- [ ] 운영 배포 전 `SELECT match_id, count(*) FROM bracket_nodes WHERE match_id IS NOT NULL GROUP BY 1 HAVING count(*) > 1;` 실행 (0행이어야 함)
+
+
 ## 검증된 현재 코드 사실 (2026-10-15)
 
 | 항목 | 실제 |
