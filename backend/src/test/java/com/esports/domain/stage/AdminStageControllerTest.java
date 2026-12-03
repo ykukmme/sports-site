@@ -156,6 +156,14 @@ class AdminStageControllerTest {
     }
 
     @Test
+    @WithMockUser(roles = "ADMIN")
+    void listPassesLeagueAndSeriesFilters() throws Exception {
+        mockMvc.perform(get("/api/admin/stages").param("league", "LCK").param("series", "LCK 2026"))
+                .andExpect(status().isOk());
+        verify(stageService).listStages("LCK", "LCK 2026", 0, 20);
+    }
+
+    @Test
     void updateWithoutAuthReturns401() throws Exception {
         mockMvc.perform(patch("/api/admin/stages/1")
                         .contentType(MediaType.APPLICATION_JSON)

@@ -71,12 +71,19 @@ public class CompetitionStageService {
     }
 
     @Transactional(readOnly = true)
-    public Page<AdminStageResponse> listStages(String league, int page, int size) {
+    public Page<AdminStageResponse> listStages(String league, String series, int page, int size) {
+        // 검색어 길이 제한 — 과도한 LIKE 패턴이 DB 까지 가지 않도록
+        if (league != null && league.trim().length() > MAX_SERIES_QUERY_LENGTH) {
+            throw new BusinessException("STAGE_LEAGUE_QUERY_TOO_LONG",
+                    "리그 검색어는 " + MAX_SERIES_QUERY_LENGTH + "자 이하로 입력해주세요.", HttpStatus.BAD_REQUEST);
+        }
+        if (series != null && series.trim().length() > MAX_SERIES_QUERY_LENGTH) {
+            throw new BusinessException("STAGE_SERIES_QUERY_TOO_LONG",
+                    "시리즈 검색어는 " + MAX_SERIES_QUERY_LENGTH + "자 이하로 입력해주세요.", HttpStatus.BAD_REQUEST);
+        }
         PageRequest pageRequest = PageRequest.of(Math.max(page, 0), Math.min(Math.max(size, 1), MAX_PAGE_SIZE),
                 Sort.by(Sort.Direction.DESC, "externalTournamentId"));
-        Page<CompetitionStage> stages = league == null || league.isBlank()
-                ? stageRepository.findAll(pageRequest)
-                : stageRepository.findByLeagueNameContainingIgnoreCase(league.trim(), pageRequest);
+        Page<CompetitionStage> stages = stageRepository.findAll(adminStageSpec(league, series), pageRequest);
         Map<Long, Long> matchCounts = countMatches(stages.getContent());
         return stages.map(stage -> AdminStageResponse.from(
                 stage, matchCounts.getOrDefault(stage.getExternalTournamentId(), 0L)));
@@ -133,15 +140,33 @@ public class CompetitionStageService {
             spec = spec.and((root, query, cb) -> root.get("leagueName").in(leagueNames));
         }
         if (series != null && !series.isBlank()) {
-            // LIKE 특수문자(%, _, \)는 문자 그대로 검색되도록 이스케이프
-            String escaped = series.trim().toLowerCase(Locale.ROOT)
-                    .replace("\\", "\\\\")
-                    .replace("%", "\\%")
-                    .replace("_", "\\_");
-            String pattern = "%" + escaped + "%";
+            String pattern = likePattern(series);
             spec = spec.and((root, query, cb) -> cb.like(cb.lower(root.get("seriesName")), pattern, '\\'));
         }
         return spec;
+    }
+
+    // 어드민 조건 — 리그명·시리즈명 모두 부분 일치 (대소문자 무시, 파라미터 바인딩). 표시 방식과 무관
+    static Specification<CompetitionStage> adminStageSpec(String league, String series) {
+        Specification<CompetitionStage> spec = (root, query, cb) -> cb.conjunction();
+        if (league != null && !league.isBlank()) {
+            String pattern = likePattern(league);
+            spec = spec.and((root, query, cb) -> cb.like(cb.lower(root.get("leagueName")), pattern, '\\'));
+        }
+        if (series != null && !series.isBlank()) {
+            String pattern = likePattern(series);
+            spec = spec.and((root, query, cb) -> cb.like(cb.lower(root.get("seriesName")), pattern, '\\'));
+        }
+        return spec;
+    }
+
+    // 부분 일치 LIKE 패턴 — 특수문자(%, _, \)는 문자 그대로 검색되도록 이스케이프 (escape 문자 '\')
+    static String likePattern(String keyword) {
+        String escaped = keyword.trim().toLowerCase(Locale.ROOT)
+                .replace("\\", "\\\\")
+                .replace("%", "\\%")
+                .replace("_", "\\_");
+        return "%" + escaped + "%";
     }
 
     @Transactional

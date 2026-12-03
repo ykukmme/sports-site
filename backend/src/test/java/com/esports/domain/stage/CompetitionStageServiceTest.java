@@ -32,6 +32,15 @@ class CompetitionStageServiceTest {
     }
 
     @Test
+    void adminListRejectsTooLongLeagueOrSeriesQuery() {
+        String tooLong = "a".repeat(101);
+
+        assertThatThrownBy(() -> service.listStages(tooLong, null, 0, 20)).isInstanceOf(BusinessException.class);
+        assertThatThrownBy(() -> service.listStages(null, tooLong, 0, 20)).isInstanceOf(BusinessException.class);
+        verifyNoInteractions(stageRepository);
+    }
+
+    @Test
     void ensureStageCreatesNewStageWithDisplayTypeNone() {
         when(stageRepository.findByExternalTournamentId(21722L)).thenReturn(Optional.empty());
         when(stageRepository.save(any(CompetitionStage.class))).thenAnswer(invocation -> invocation.getArgument(0));

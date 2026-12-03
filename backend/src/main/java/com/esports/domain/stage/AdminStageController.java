@@ -44,9 +44,10 @@ public class AdminStageController {
     @GetMapping
     public ApiResponse<Page<AdminStageResponse>> list(
             @RequestParam(required = false) String league,
+            @RequestParam(required = false) String series,
             @RequestParam(defaultValue = "0") int page,
             @RequestParam(defaultValue = "20") int size) {
-        return ApiResponse.ok(stageService.listStages(league, page, size));
+        return ApiResponse.ok(stageService.listStages(league, series, page, size));
     }
 
     // 원본 경기 스냅샷 동기화 — 검증 실패 시 기존 스냅샷 유지 (설계 §14.4.1)

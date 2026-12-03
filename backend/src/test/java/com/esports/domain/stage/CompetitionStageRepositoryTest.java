@@ -72,6 +72,28 @@ class CompetitionStageRepositoryTest {
         assertThat(stageNames(CompetitionStageService.publicStageSpec(null, "lck_2026"))).isEmpty();
     }
 
+    // ── 어드민 목록 리그·시리즈 필터 (설계 §14.5.1) ──
+
+    @Test
+    void adminSpecIncludesNoneAndFiltersByLeagueAndSeries() {
+        // 어드민은 표시 안 함(NONE) 단계도 본다
+        assertThat(stageNames(CompetitionStageService.adminStageSpec(null, null))).hasSize(6);
+        // 리그 부분 일치 — 기존 어드민 동작 유지 (LCK 는 LCK CL 포함)
+        assertThat(stageNames(CompetitionStageService.adminStageSpec("lck", null)))
+                .containsExactlyInAnyOrder("Playoffs", "CL Playoffs", "Regular Season");
+        // 리그 + 시리즈 조합
+        assertThat(stageNames(CompetitionStageService.adminStageSpec("LCK", "lck 2026")))
+                .containsExactlyInAnyOrder("Playoffs", "Regular Season");
+        assertThat(stageNames(CompetitionStageService.adminStageSpec(null, "WORLDS 2026")))
+                .containsExactlyInAnyOrder("Play-In", "Swiss Stage");
+    }
+
+    @Test
+    void adminSpecMatchesWildcardsLiterally() {
+        assertThat(stageNames(CompetitionStageService.adminStageSpec("%", null))).isEmpty();
+        assertThat(stageNames(CompetitionStageService.adminStageSpec(null, "lck_2026"))).isEmpty();
+    }
+
     @Test
     void unsupportedLeagueCodeIsRejected() {
         assertThatThrownBy(() -> CompetitionStageService.resolveLeagueNames("UNKNOWN"))
