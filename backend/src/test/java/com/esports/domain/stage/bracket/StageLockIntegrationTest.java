@@ -69,7 +69,7 @@ class StageLockIntegrationTest {
             AtomicLong editorStartedAt = new AtomicLong();
             Future<Long> editor = pool.submit(() -> {
                 editorStartedAt.set(System.nanoTime());
-                adminService.updateLayout(nodeId, new BracketNodeLayoutRequest(2, 3, false));
+                adminService.updateLayout(nodeId, new BracketNodeLayoutRequest(2, 3, false), "admin");
                 return System.nanoTime();
             });
 

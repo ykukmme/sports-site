@@ -57,4 +57,9 @@ public interface MatchRepository extends JpaRepository<Match, Long>, JpaSpecific
 
     // 대회 단계 경기 전체 — 일정 오름차순 (스위스 전적 계산용)
     List<Match> findByExternalTournamentIdOrderByScheduledAtAscIdAsc(Long externalTournamentId);
+
+    // 대진표 수동 연결 후보 — 팀까지 함께 로딩 (N+1 방지)
+    @Query("select m from Match m join fetch m.teamA join fetch m.teamB "
+            + "where m.externalTournamentId = :tournamentId order by m.scheduledAt asc, m.id asc")
+    List<Match> findWithTeamsByExternalTournamentId(@Param("tournamentId") Long tournamentId);
 }

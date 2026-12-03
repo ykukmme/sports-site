@@ -1,6 +1,8 @@
 package com.esports.domain.stage.bracket;
 
 import com.esports.config.PandaScoreProperties;
+import com.esports.domain.game.Game;
+import com.esports.domain.match.Match;
 import com.esports.domain.match.MatchRepository;
 import com.esports.domain.pandascore.PandaScoreApiClient;
 import com.esports.domain.pandascore.PandaScoreApiClient.PandaScoreBracketMatch;
@@ -8,6 +10,9 @@ import com.esports.domain.pandascore.PandaScoreApiClient.PandaScorePreviousMatch
 import com.esports.domain.pandascore.SyncLogRepository;
 import com.esports.domain.stage.CompetitionStage;
 import com.esports.domain.stage.CompetitionStageService;
+import com.esports.domain.stage.bracket.audit.BracketAdminAction;
+import com.esports.domain.stage.bracket.audit.BracketAdminAuditService;
+import com.esports.domain.team.Team;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -18,6 +23,7 @@ import org.mockito.quality.Strictness;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.PlatformTransactionManager;
 
+import java.time.OffsetDateTime;
 import java.util.*;
 import java.util.concurrent.atomic.AtomicLong;
 import java.util.stream.Collectors;
@@ -46,6 +52,7 @@ class BracketSyncServiceTest {
     @Mock PandaScoreApiClient apiClient;
     @Mock PandaScoreProperties properties;
     @Mock PlatformTransactionManager transactionManager;
+    @Mock BracketAdminAuditService auditService;
 
     private final List<BracketNode> nodeStore = new ArrayList<>();
     private final List<BracketEdge> edgeStore = new ArrayList<>();
@@ -95,7 +102,7 @@ class BracketSyncServiceTest {
         }).when(edgeRepository).deleteAll(any());
 
         service = new BracketSyncService(stageService, nodeRepository, slotRepository, edgeRepository, matchRepository,
-                syncLogRepository, apiClient, properties, transactionManager);
+                syncLogRepository, apiClient, properties, transactionManager, auditService);
     }
 
     @Test
@@ -283,10 +290,82 @@ class BracketSyncServiceTest {
         when(apiClient.getTournamentBrackets(BracketFixtures.LCK_2026_PLAYOFFS)).thenReturn(BracketFixtures.lck2026Playoffs());
 
         service.sync(100L);
-        service.reset(100L);
+        when(nodeRepository.countByStage_Id(100L)).thenReturn(10L);
+        when(edgeRepository.countByStage_IdAndOrigin(100L, EdgeOrigin.ADMIN)).thenReturn(2L);
+        when(slotRepository.countByStageId(100L)).thenReturn(1L);
+        when(nodeRepository.countByStage_IdAndMatchOrigin(100L, MatchLinkOrigin.ADMIN)).thenReturn(3L);
+        service.reset(100L, "admin");
 
         verify(stageService, times(2)).lockStage(100L);
         verify(edgeRepository).deleteByStageId(100L);
+        // 초기화로 사라지는 보정 규모를 관리자 ID 와 함께 감사에 남긴다
+        verify(auditService).record(100L, null, BracketAdminAction.RESET,
+                "nodes=10, adminEdges=2, slotLabels=1, adminMatchLinks=3", "nodes=0", null, "admin");
+    }
+
+    // ── 수동 경기 연결 보존 (설계 §14.5.1) ──
+
+    @Test
+    void syncKeepsAdminMatchLink() {
+        List<PandaScoreBracketMatch> full = BracketFixtures.lck2026Playoffs();
+        when(apiClient.getTournamentBrackets(BracketFixtures.LCK_2026_PLAYOFFS)).thenReturn(full);
+        service.sync(100L);
+        BracketNode grandFinal = node("Grand final");
+        Match adminMatch = match(900L, "manual");
+        grandFinal.linkMatchByAdmin(adminMatch);
+
+        // 결승의 external id 와 같은 경기가 생겨도 어드민 연결을 덮어쓰지 않는다
+        Match autoMatch = match(901L, String.valueOf(grandFinal.getExternalMatchId()));
+        when(matchRepository.findByExternalIdIn(anyList())).thenReturn(List.of(autoMatch));
+        service.sync(100L);
+
+        assertThat(grandFinal.getMatch()).isSameAs(adminMatch);
+        assertThat(grandFinal.getMatchOrigin()).isEqualTo(MatchLinkOrigin.ADMIN);
+    }
+
+    @Test
+    void adminLinkWithDeletedMatchFallsBackToAutoLink() {
+        List<PandaScoreBracketMatch> full = BracketFixtures.lck2026Playoffs();
+        when(apiClient.getTournamentBrackets(BracketFixtures.LCK_2026_PLAYOFFS)).thenReturn(full);
+        service.sync(100L);
+        BracketNode grandFinal = node("Grand final");
+        // 어드민 연결 경기가 삭제돼 FK SET NULL 로 match 만 비었다
+        ReflectionTestUtils.setField(grandFinal, "matchOrigin", MatchLinkOrigin.ADMIN);
+
+        Match autoMatch = match(901L, String.valueOf(grandFinal.getExternalMatchId()));
+        when(matchRepository.findByExternalIdIn(anyList())).thenReturn(List.of(autoMatch));
+        service.sync(100L);
+
+        assertThat(grandFinal.getMatch()).isSameAs(autoMatch);
+        assertThat(grandFinal.getMatchOrigin()).isEqualTo(MatchLinkOrigin.AUTO);
+    }
+
+    @Test
+    void autoLinkSkipsMatchAdminLinkedToAnotherNode() {
+        List<PandaScoreBracketMatch> full = BracketFixtures.lck2026Playoffs();
+        when(apiClient.getTournamentBrackets(BracketFixtures.LCK_2026_PLAYOFFS)).thenReturn(full);
+        service.sync(100L);
+        BracketNode grandFinal = node("Grand final");
+        BracketNode lowerRound1 = node("Lower bracket round 1");
+
+        // 결승 external id 의 경기를 어드민이 패자조 1라운드에 연결해 둔 상태
+        Match autoMatch = match(901L, String.valueOf(grandFinal.getExternalMatchId()));
+        lowerRound1.linkMatchByAdmin(autoMatch);
+        when(matchRepository.findByExternalIdIn(anyList())).thenReturn(List.of(autoMatch));
+        when(nodeRepository.findByMatch_IdIn(any())).thenReturn(List.of(lowerRound1));
+        service.sync(100L);
+
+        assertThat(grandFinal.getMatch()).isNull();
+        assertThat(lowerRound1.getMatch()).isSameAs(autoMatch);
+    }
+
+    private static Match match(Long id, String externalId) {
+        Game game = new Game("League of Legends", "LoL");
+        Match match = new Match(game, new Team("A" + id, "A", game), new Team("B" + id, "B", game),
+                "LCK", OffsetDateTime.parse("2026-12-01T10:00:00Z"));
+        ReflectionTestUtils.setField(match, "id", id);
+        ReflectionTestUtils.setField(match, "externalId", externalId);
+        return match;
     }
 
     @Test

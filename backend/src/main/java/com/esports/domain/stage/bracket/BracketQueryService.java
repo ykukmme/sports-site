@@ -48,7 +48,7 @@ public class BracketQueryService {
         return build(stageService.getStage(stageId), true);
     }
 
-    // includeOrigin: 어드민 미리보기만 간선 출처(AUTO/ADMIN)를 내린다 — 공개 응답은 null
+    // includeOrigin: 어드민 미리보기만 간선·경기 연결 출처(AUTO/ADMIN)를 내린다 — 공개 응답은 null
     private BracketResponse build(CompetitionStage stage, boolean includeOrigin) {
         List<BracketNode> nodes = nodeRepository.findWithMatchByStageId(stage.getId());
         if (nodes.isEmpty()) {
@@ -63,7 +63,7 @@ public class BracketQueryService {
                 .collect(Collectors.toMap(result -> result.getMatch().getId(), result -> result, (a, b) -> a));
 
         List<BracketResponse.Node> responses = nodes.stream()
-                .map(node -> toNode(node, slotsByNode.getOrDefault(node.getId(), List.of()), results))
+                .map(node -> toNode(node, slotsByNode.getOrDefault(node.getId(), List.of()), results, includeOrigin))
                 .sorted(Comparator.comparing(BracketResponse.Node::section)
                         .thenComparingInt(BracketResponse.Node::column)
                         .thenComparingInt(BracketResponse.Node::row))
@@ -80,7 +80,8 @@ public class BracketQueryService {
         return new BracketResponse(stage.getId(), stage.getStageName(), stage.getBracketSyncedAt(), responses, edges);
     }
 
-    private static BracketResponse.Node toNode(BracketNode node, List<BracketSlot> slots, Map<Long, MatchResult> results) {
+    private static BracketResponse.Node toNode(BracketNode node, List<BracketSlot> slots, Map<Long, MatchResult> results,
+                                               boolean includeOrigin) {
         Match match = node.getMatch();
         MatchResponse matchResponse = null;
         if (match != null) {
@@ -101,6 +102,7 @@ public class BracketQueryService {
                 node.getBestOf(),
                 node.getScheduledAt(),
                 matchResponse,
+                includeOrigin && match != null ? node.getMatchOrigin() : null,
                 slotResponses
         );
     }

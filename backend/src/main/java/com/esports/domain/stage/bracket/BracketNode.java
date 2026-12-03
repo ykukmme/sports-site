@@ -33,6 +33,11 @@ public class BracketNode {
     @JoinColumn(name = "match_id")
     private Match match;
 
+    // 연결 출처 — ADMIN 이면 동기화가 연결을 덮어쓰지 않는다 (설계 §14.5.1)
+    @Enumerated(EnumType.STRING)
+    @Column(name = "match_origin", nullable = false, length = 10)
+    private MatchLinkOrigin matchOrigin = MatchLinkOrigin.AUTO;
+
     @Column(name = "round_label", nullable = false, length = 100)
     private String roundLabel;
 
@@ -108,8 +113,30 @@ public class BracketNode {
         this.autoRow = row;
     }
 
-    public void linkMatch(Match match) {
+    // 동기화 자동 연결 — 호출 전에 isAdminLinked() 로 어드민 연결 여부를 확인해야 한다
+    public void linkMatchAuto(Match match) {
         this.match = match;
+        this.matchOrigin = MatchLinkOrigin.AUTO;
+    }
+
+    // 어드민 수동 연결
+    public void linkMatchByAdmin(Match match) {
+        if (match == null) {
+            throw new IllegalArgumentException("연결할 경기가 필요합니다.");
+        }
+        this.match = match;
+        this.matchOrigin = MatchLinkOrigin.ADMIN;
+    }
+
+    // 어드민 연결 해제 — 다음 동기화가 자동 연결로 복구한다
+    public void unlinkByAdmin() {
+        this.match = null;
+        this.matchOrigin = MatchLinkOrigin.AUTO;
+    }
+
+    // 유효한 어드민 연결 — 연결 경기가 삭제돼 match 가 null 이 됐다면(FK SET NULL) 해제로 본다
+    public boolean isAdminLinked() {
+        return matchOrigin == MatchLinkOrigin.ADMIN && match != null;
     }
 
     // 어드민 배치 보정 — null 이면 해당 축 보정 해제
@@ -138,6 +165,7 @@ public class BracketNode {
     public CompetitionStage getStage() { return stage; }
     public Long getExternalMatchId() { return externalMatchId; }
     public Match getMatch() { return match; }
+    public MatchLinkOrigin getMatchOrigin() { return matchOrigin; }
     public String getRoundLabel() { return roundLabel; }
     public Integer getSequenceInRound() { return sequenceInRound; }
     public BracketSection getSection() { return section; }

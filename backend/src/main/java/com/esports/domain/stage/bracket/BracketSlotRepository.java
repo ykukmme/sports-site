@@ -17,6 +17,10 @@ public interface BracketSlotRepository extends JpaRepository<BracketSlot, Long> 
 
     Optional<BracketSlot> findByNode_IdAndSlotIndex(Long nodeId, int slotIndex);
 
+    // 초기화 감사용 — 단계의 팀 줄 문구 수
+    @Query("select count(s) from BracketSlot s where s.node.stage.id = :stageId")
+    long countByStageId(@Param("stageId") Long stageId);
+
     // 단계 슬롯 일괄 삭제 — 노드 삭제 전에 호출
     @Modifying
     @Query("delete from BracketSlot s where s.node.id in (select n.id from BracketNode n where n.stage.id = :stageId)")

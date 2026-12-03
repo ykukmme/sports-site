@@ -12,6 +12,8 @@ import com.esports.domain.pandascore.SyncLog;
 import com.esports.domain.pandascore.SyncLogRepository;
 import com.esports.domain.stage.CompetitionStage;
 import com.esports.domain.stage.CompetitionStageService;
+import com.esports.domain.stage.bracket.audit.BracketAdminAction;
+import com.esports.domain.stage.bracket.audit.BracketAdminAuditService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.HttpStatus;
@@ -42,6 +44,7 @@ public class BracketSyncService {
     private final PandaScoreApiClient apiClient;
     private final PandaScoreProperties properties;
     private final TransactionTemplate transactionTemplate;
+    private final BracketAdminAuditService auditService;
 
     public BracketSyncService(CompetitionStageService stageService,
                               BracketNodeRepository nodeRepository,
@@ -51,8 +54,10 @@ public class BracketSyncService {
                               SyncLogRepository syncLogRepository,
                               PandaScoreApiClient apiClient,
                               PandaScoreProperties properties,
-                              PlatformTransactionManager transactionManager) {
+                              PlatformTransactionManager transactionManager,
+                              BracketAdminAuditService auditService) {
         this.transactionTemplate = new TransactionTemplate(transactionManager);
+        this.auditService = auditService;
         this.stageService = stageService;
         this.nodeRepository = nodeRepository;
         this.slotRepository = slotRepository;
@@ -142,6 +147,12 @@ public class BracketSyncService {
         Map<String, Match> matchesByExternalId = matchRepository.findByExternalIdIn(
                         fetched.stream().map(node -> String.valueOf(node.id())).toList()).stream()
                 .collect(Collectors.toMap(Match::getExternalId, Function.identity(), (a, b) -> a));
+        // 자동 연결 후보 경기 중 이미 어드민이 다른 노드에 연결한 경기 — 자동 연결하지 않는다 (한 경기 한 노드)
+        Map<Long, BracketNode> adminLinkedNodeByMatchId = matchesByExternalId.isEmpty() ? Map.of()
+                : nodeRepository.findByMatch_IdIn(matchesByExternalId.values().stream().map(Match::getId).toList())
+                .stream()
+                .filter(BracketNode::isAdminLinked)
+                .collect(Collectors.toMap(linked -> linked.getMatch().getId(), Function.identity(), (a, b) -> a));
 
         int created = 0;
         int updated = 0;
@@ -160,10 +171,7 @@ public class BracketSyncService {
                     parseDateTime(source.scheduledAt()));
             BracketLayoutCalculator.Position position = positions.get(source.id());
             node.applyAutoLayout(position.column(), position.row());
-            Match match = matchesByExternalId.get(String.valueOf(source.id()));
-            if (match != null) {
-                node.linkMatch(match);
-            }
+            applyAutoMatchLink(node, matchesByExternalId.get(String.valueOf(source.id())), adminLinkedNodeByMatchId);
             nodesByExternalId.put(source.id(), node);
         }
         nodeRepository.saveAll(nodesByExternalId.values());
@@ -210,13 +218,47 @@ public class BracketSyncService {
 
     // 노드 초기화 — 어드민 명시 요청으로만 삭제 (간선·문구 → 노드 순)
     @Transactional
-    public void reset(Long stageId) {
+    public void reset(Long stageId, String adminId) {
         CompetitionStage stage = stageService.lockStage(stageId);
+        // 삭제 전 어드민 보정 규모 — 초기화로 사라지는 값을 감사에 남긴다 (설계 §14.5.1)
+        String before = "nodes=" + nodeRepository.countByStage_Id(stage.getId())
+                + ", adminEdges=" + edgeRepository.countByStage_IdAndOrigin(stage.getId(), EdgeOrigin.ADMIN)
+                + ", slotLabels=" + slotRepository.countByStageId(stage.getId())
+                + ", adminMatchLinks=" + nodeRepository.countByStage_IdAndMatchOrigin(stage.getId(), MatchLinkOrigin.ADMIN);
         edgeRepository.deleteByStageId(stage.getId());
         slotRepository.deleteByStageId(stage.getId());
         int deleted = nodeRepository.deleteByStageId(stage.getId());
+        auditService.record(stage.getId(), null, BracketAdminAction.RESET, before, "nodes=0", null, adminId);
         syncLogRepository.save(SyncLog.success("BRACKET_RESET", String.valueOf(stage.getExternalTournamentId())));
-        log.info("[Bracket] reset: stageId={}, deletedNodes={}", stage.getId(), deleted);
+        log.info("[Bracket] reset: stageId={}, deletedNodes={}, before={}", stage.getId(), deleted, before);
+    }
+
+    // 동기화 자동 연결 — 어드민 연결은 덮어쓰지 않는다 (설계 §14.5.1)
+    private static void applyAutoMatchLink(BracketNode node, Match autoMatch, Map<Long, BracketNode> adminLinkedNodeByMatchId) {
+        if (node.isAdminLinked()) {
+            if (autoMatch != null && !autoMatch.getId().equals(node.getMatch().getId())) {
+                log.info("[Bracket] admin match link kept: nodeId={}, adminMatchId={}, autoMatchId={}",
+                        node.getId(), node.getMatch().getId(), autoMatch.getId());
+            }
+            return;
+        }
+        if (autoMatch == null) {
+            // 어드민 연결 경기가 삭제돼 match 가 비었으면(FK SET NULL) 자동 연결 상태로 되돌린다
+            if (node.getMatchOrigin() == MatchLinkOrigin.ADMIN) {
+                node.linkMatchAuto(null);
+            }
+            return;
+        }
+        BracketNode adminOwner = adminLinkedNodeByMatchId.get(autoMatch.getId());
+        if (adminOwner != null && adminOwner != node) {
+            log.warn("[Bracket] auto match link skipped — match linked by admin elsewhere: nodeId={}, matchId={}, adminNodeId={}",
+                    node.getId(), autoMatch.getId(), adminOwner.getId());
+            if (node.getMatchOrigin() == MatchLinkOrigin.ADMIN) {
+                node.linkMatchAuto(null);
+            }
+            return;
+        }
+        node.linkMatchAuto(autoMatch);
     }
 
     // PandaScore previous_matches → AUTO 간선. 배열 순서로 팀 줄을 추정하지 않는다 (설계 §14.3)

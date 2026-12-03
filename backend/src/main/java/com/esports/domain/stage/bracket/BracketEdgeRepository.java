@@ -23,6 +23,9 @@ public interface BracketEdgeRepository extends JpaRepository<BracketEdge, Long> 
     // (출처, 진출 유형) 은 단계 전체에서 유일
     Optional<BracketEdge> findBySourceNode_IdAndOutcome(Long sourceNodeId, BracketOutcome outcome);
 
+    // 초기화 감사용 — 단계의 출처별 간선 수
+    long countByStage_IdAndOrigin(Long stageId, EdgeOrigin origin);
+
     // 단계 간선 일괄 삭제 — 노드 삭제 전에 호출
     @Modifying
     @Query("delete from BracketEdge e where e.stage.id = :stageId")

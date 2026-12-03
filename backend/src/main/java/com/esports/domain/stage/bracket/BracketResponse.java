@@ -24,6 +24,8 @@ public record BracketResponse(
             Integer bestOf,
             OffsetDateTime scheduledAt,
             MatchResponse match,
+            // 경기 연결 출처 (AUTO/ADMIN) — 어드민 응답에만, 공개 응답은 null
+            MatchLinkOrigin matchOrigin,
             List<Slot> slots
     ) {}
 
