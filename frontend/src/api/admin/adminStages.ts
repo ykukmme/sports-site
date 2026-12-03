@@ -3,6 +3,7 @@ import apiClient from '../client'
 import type { ApiResponse, PageResponse } from '../../types/api'
 import type {
   AdminStageResponse,
+  BracketMatchCandidate,
   BracketResponse,
   BracketSyncResponse,
   BracketOutcome,
@@ -23,10 +24,14 @@ const EMPTY_PAGE: PageResponse<AdminStageResponse> = {
   last: true,
 }
 
-// 단계 목록 (리그명 부분 검색, 페이지네이션)
-export async function fetchAdminStages(league: string, page = 0): Promise<PageResponse<AdminStageResponse>> {
+// 단계 목록 (리그명·시리즈명 부분 검색, 페이지네이션)
+export async function fetchAdminStages(
+  league: string,
+  series: string,
+  page = 0,
+): Promise<PageResponse<AdminStageResponse>> {
   const res = await apiClient.get<ApiResponse<PageResponse<AdminStageResponse>>>('/api/admin/stages', {
-    params: { league: league || undefined, page, size: 50 },
+    params: { league: league || undefined, series: series || undefined, page, size: 50 },
   })
   return res.data.data ?? EMPTY_PAGE
 }
@@ -115,4 +120,20 @@ export async function upsertBracketEdge(body: {
 // 어드민 보정 간선 해제 — 다음 동기화가 자동 연결로 복구
 export async function deleteBracketEdge(edgeId: number): Promise<void> {
   await apiClient.delete(`/api/admin/bracket-edges/${edgeId}`)
+}
+
+// 수동 연결 후보 — 같은 tournament 경기
+export async function fetchBracketLinkCandidates(stageId: number): Promise<BracketMatchCandidate[]> {
+  const res = await apiClient.get<ApiResponse<BracketMatchCandidate[]>>(`/api/admin/stages/${stageId}/link-candidates`)
+  return res.data.data ?? []
+}
+
+// 수동 경기 연결 — tournament 정보 없는 경기는 confirmNoTournament 필요
+export async function linkBracketMatch(nodeId: number, matchId: number, confirmNoTournament: boolean): Promise<void> {
+  await apiClient.put(`/api/admin/bracket-nodes/${nodeId}/match`, { matchId, confirmNoTournament })
+}
+
+// 수동 연결 해제 — 다음 동기화가 자동 연결로 복구
+export async function unlinkBracketMatch(nodeId: number): Promise<void> {
+  await apiClient.delete(`/api/admin/bracket-nodes/${nodeId}/match`)
 }

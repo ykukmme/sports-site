@@ -14,6 +14,7 @@ function node(overrides: Partial<BracketNodeResponse> = {}): BracketNodeResponse
     bestOf: 5,
     scheduledAt: null,
     match: null,
+    matchOrigin: null,
     slots: [],
     ...overrides,
   }

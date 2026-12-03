@@ -430,7 +430,22 @@ export interface BracketNodeResponse {
   scheduledAt: string | null
   // 가져온 경기가 있을 때만 (미정 TBD 노드는 null)
   match: MatchResponse | null
+  // 경기 연결 출처 — 어드민 응답에서 연결 경기가 있을 때만 값이 있음 (공개 응답은 null)
+  matchOrigin: MatchLinkOrigin | null
   slots: BracketSlotResponse[]
+}
+
+// 노드-경기 연결 출처 — AUTO: 동기화 자동 연결, ADMIN: 어드민 수동 연결 (재동기화로 덮어쓰지 않음)
+export type MatchLinkOrigin = 'AUTO' | 'ADMIN'
+
+// 수동 연결 후보 경기 (같은 tournament) — linkedNodeId 가 있으면 이미 그 노드에 연결됨
+export interface BracketMatchCandidate {
+  id: number
+  scheduledAt: string
+  teamAName: string
+  teamBName: string
+  status: MatchStatus
+  linkedNodeId: number | null
 }
 
 export interface BracketResponse {

@@ -16,6 +16,7 @@ import { BracketView } from '../../../components/stage/BracketView'
 import { Button, buttonVariants } from '../../../components/ui/button'
 import { Input } from '../../../components/ui/input'
 import { formatAdvance, formatRoundLabel } from '../../../lib/bracketLabel'
+import { BracketMatchLinkPanel } from './BracketMatchLinkPanel'
 import type {
   BracketEdgeResponse,
   BracketNodeResponse,
@@ -129,7 +130,7 @@ export function AdminStageBracketPage() {
             {selectedNode ? (
               <NodeEditor key={selectedNode.id} node={selectedNode} bracket={bracket} onSaved={refresh} />
             ) : (
-              <p className="text-sm text-muted-foreground">노드를 선택하면 배치·팀 줄 문구·진출 연결을 보정할 수 있습니다.</p>
+              <p className="text-sm text-muted-foreground">노드를 선택하면 배치·경기 연결·팀 줄 문구·진출 연결을 보정할 수 있습니다.</p>
             )}
           </aside>
         </div>
@@ -138,7 +139,7 @@ export function AdminStageBracketPage() {
       <AdminConfirmDialog
         open={confirmReset}
         title="대진표 초기화"
-        description="이 단계의 대진표 노드와 어드민 보정(배치·팀 줄 문구·진출 연결)이 모두 삭제됩니다. 다시 동기화하면 PandaScore 구조만 복원됩니다."
+        description="이 단계의 대진표 노드와 어드민 보정(배치·경기 연결·팀 줄 문구·진출 연결)이 모두 삭제됩니다. 다시 동기화하면 PandaScore 구조만 복원됩니다."
         onConfirm={() => resetMutation.mutate()}
         onCancel={() => setConfirmReset(false)}
         isLoading={resetMutation.isPending}
@@ -234,6 +235,8 @@ function NodeEditor({ node, bracket, onSaved }: { node: BracketNodeResponse; bra
         </div>
         {layoutMutation.error && <p className="text-xs text-destructive">{errorText(layoutMutation.error)}</p>}
       </section>
+
+      <BracketMatchLinkPanel stageId={bracket.stageId} node={node} onSaved={onSaved} />
 
       <section className="flex flex-col gap-2 border-t border-border pt-4">
         <h3 className="text-xs font-semibold text-muted-foreground">팀 줄 문구</h3>

@@ -34,17 +34,20 @@ const SELECT_CLASS = 'h-9 rounded-md border border-input bg-card px-2 text-sm te
 export function AdminStageListPage() {
   const [leagueInput, setLeagueInput] = useState('')
   const [league, setLeague] = useState('')
+  const [seriesInput, setSeriesInput] = useState('')
+  const [series, setSeries] = useState('')
   const [page, setPage] = useState(0)
 
   const { data, isLoading, isError } = useQuery({
-    queryKey: ['admin', 'stages', league, page],
-    queryFn: () => fetchAdminStages(league, page),
+    queryKey: ['admin', 'stages', league, series, page],
+    queryFn: () => fetchAdminStages(league, series, page),
   })
 
   function handleSearch(event: React.FormEvent) {
     event.preventDefault()
     setPage(0)
     setLeague(leagueInput.trim())
+    setSeries(seriesInput.trim())
   }
 
   return (
@@ -64,6 +67,15 @@ export function AdminStageListPage() {
           value={leagueInput}
           onChange={(event) => setLeagueInput(event.target.value)}
           placeholder="리그명 검색 (예: LCK, Worlds)"
+          maxLength={100}
+          className="max-w-xs"
+        />
+        <Input
+          aria-label="시리즈명 검색"
+          value={seriesInput}
+          onChange={(event) => setSeriesInput(event.target.value)}
+          placeholder="시리즈명 검색 (예: LCK 2026)"
+          maxLength={100}
           className="max-w-xs"
         />
         <Button type="submit" size="sm" variant="outline">검색</Button>
