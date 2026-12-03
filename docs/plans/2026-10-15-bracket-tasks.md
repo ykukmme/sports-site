@@ -43,6 +43,8 @@
 
 ### B5. 관리 기능 계약 정리
 
+상세 태스크: `docs/plans/2026-12-03-bracket-admin-ops-tasks.md` (설계 §14.5.1)
+
 - 단계 목록 시리즈 필터 추가
 - `PUT /api/admin/bracket-nodes/{id}/match` 구현
 - 수동 경기/슬롯 연결 감사 로그 추가

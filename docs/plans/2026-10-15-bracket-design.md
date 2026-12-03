@@ -424,6 +424,35 @@ CREATE TABLE bracket_slots (
   - tournament id가 없는 수동 경기는 별도 확인 플래그와 감사 로그가 있어야 연결할 수 있다.
 - 수동 연결, 슬롯 지정, 초기화는 모두 관리자 ID와 변경 전후 값을 감사 로그에 남긴다.
 
+#### 14.5.1 B5 세부안 (2026-12-03 승인)
+
+- 스키마 (V29 신규 — V28 은 푸시됨, 수정하지 않음)
+  - `bracket_nodes.match_origin VARCHAR(10) NOT NULL DEFAULT 'AUTO' CHECK (match_origin IN ('AUTO', 'ADMIN'))`
+  - 부분 UNIQUE `bracket_nodes(match_id) WHERE match_id IS NOT NULL` — 한 경기는 한 노드에만 연결 (기존 자동 연결은 1:1 이므로 충돌 없음)
+  - `bracket_admin_audits`: `stage_id`, `node_id`(nullable), `action`, `before_value`, `after_value`, `note`, `admin_id`, `created_at`(DB DEFAULT)
+    - FK 없음 — 초기화로 노드가 삭제돼도 이력 보존. append-only (수정·삭제 없음). `(stage_id, created_at)` 인덱스
+- 수동 경기 연결
+  - `PUT /api/admin/bracket-nodes/{id}/match` — `{ matchId, confirmNoTournament }`, 단계 잠금 후 검증
+    - 경기 tournament id = 단계 tournament id → 허용
+    - 다른 tournament id → 400 거절 (확인 플래그와 무관)
+    - tournament id 없음 → `confirmNoTournament=true` 일 때만 허용, 감사 note 에 기록
+    - LoL 경기가 아니면 거절
+    - 다른 노드에 이미 연결된 경기 → 409
+    - 경기 `external_id` 가 같은 단계의 다른 노드 `external_match_id` 와 일치 → 거절 (그 노드의 자연 연결)
+  - `DELETE /api/admin/bracket-nodes/{id}/match` — ADMIN 연결 해제, `match_origin=AUTO` 로 복귀, 다음 동기화가 자동 연결
+  - `GET /api/admin/stages/{id}/link-candidates` — 같은 tournament 의 경기 목록 (어드민 선택용). tournament 없는 경기는 ID 입력 + 확인 체크박스
+  - 동기화: `match_origin=ADMIN` 노드의 연결은 덮어쓰지 않음 (로그만 기록, 응답 필드 추가 없음). ADMIN 인데 `match_id` 가 NULL(경기 삭제로 SET NULL)이면 해제로 간주하고 자동 연결
+- 감사 로그 — 모든 브래킷 어드민 변경
+  - 대상: 수동 연결·해제, 팀 줄 문구, 간선 생성·수정·삭제, 배치 보정, 초기화
+  - 관리자 ID: 컨트롤러에서 `Authentication.getName()` → 서비스로 전달
+  - 변경과 같은 트랜잭션에 저장 (변경 실패 시 감사도 롤백)
+  - 초기화 before 값: 삭제 노드 수, ADMIN 간선 수, 팀 줄 문구 수, 수동 연결 수 요약
+  - 감사 조회 API 는 두지 않음 (요청 범위 밖)
+- 단계 목록 필터: `GET /api/admin/stages?league=&series=` — Specification 으로 전환, 공개 API 의 LIKE 이스케이프 로직 공유
+- 프런트
+  - `/admin/stages`: 시리즈 입력 추가
+  - 브래킷 어드민 노드 패널: "경기 연결" 섹션 — 현재 연결 + AUTO/ADMIN 배지, 후보 목록 선택, tournament 없는 경기 ID 입력 + 확인 체크박스, 해제 버튼
+
 ### 14.6 추가 완료 조건
 
 1. 전 경기 TBD tournament id만으로 단계 등록, BRACKET 선택, 공개 접근이 된다.
