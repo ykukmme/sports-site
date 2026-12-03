@@ -2,6 +2,7 @@ package com.esports.domain.pandascore;
 
 import com.esports.common.exception.BusinessException;
 import com.esports.config.PandaScoreProperties;
+import com.esports.domain.match.BestOf;
 import com.esports.domain.match.InternationalCompetitionType;
 import com.esports.domain.match.Match;
 import com.esports.domain.match.MatchExternalSource;
@@ -9,6 +10,7 @@ import com.esports.domain.match.MatchRepository;
 import com.esports.domain.match.MatchStatus;
 import com.esports.domain.matchresult.MatchResult;
 import com.esports.domain.matchresult.MatchResultRepository;
+import com.esports.domain.stage.StageRegistrationService;
 import com.esports.domain.team.Team;
 import com.esports.domain.team.TeamLeague;
 import org.springframework.http.HttpStatus;
@@ -21,11 +23,13 @@ import java.time.format.DateTimeParseException;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
+import java.util.Set;
 import java.util.stream.Collectors;
 
 @Service
@@ -36,15 +40,26 @@ public class PandaScoreMatchResultSyncService {
     private final PandaScoreProperties properties;
     private final MatchRepository matchRepository;
     private final MatchResultRepository matchResultRepository;
+    private final StageRegistrationService stageRegistrationService;
 
     public PandaScoreMatchResultSyncService(PandaScoreApiClient apiClient,
                                             PandaScoreProperties properties,
                                             MatchRepository matchRepository,
-                                            MatchResultRepository matchResultRepository) {
+                                            MatchResultRepository matchResultRepository,
+                                            StageRegistrationService stageRegistrationService) {
         this.apiClient = apiClient;
         this.properties = properties;
         this.matchRepository = matchRepository;
         this.matchResultRepository = matchResultRepository;
+        this.stageRegistrationService = stageRegistrationService;
+    }
+
+    private void ensureStageOnce(PandaScoreApiClient.PandaScoreMatch pandaMatch, Set<Long> ensuredTournamentIds) {
+        if (pandaMatch.tournament() == null || pandaMatch.tournament().id() == null
+                || !ensuredTournamentIds.add(pandaMatch.tournament().id())) {
+            return;
+        }
+        stageRegistrationService.upsertFromMatch(pandaMatch);
     }
 
     public PandaScoreMatchResultSyncResponse syncCompletedLolMatchResults(List<TeamLeague> leagues) {
@@ -85,6 +100,7 @@ public class PandaScoreMatchResultSyncService {
         List<PandaScoreMatchResultSyncItemResponse> items = new ArrayList<>();
         int createdCount = 0;
         int updatedCount = 0;
+        Set<Long> ensuredTournamentIds = new HashSet<>();
 
         for (PandaScoreApiClient.PandaScoreMatch pandaMatch : matches.stream()
                 .sorted(Comparator.comparing(
@@ -111,6 +127,11 @@ public class PandaScoreMatchResultSyncService {
                 continue;
             }
 
+            // 대회 단계 등록 — 결과 반영 여부와 무관하게 먼저 실행 (설계 §14.1). 저장된 경기만, 실행당 tournament 1회
+            if (matchByExternalId.containsKey(externalId)) {
+                ensureStageOnce(pandaMatch, ensuredTournamentIds);
+            }
+
             if (rejectionReason != null) {
                 items.add(new PandaScoreMatchResultSyncItemResponse(
                         externalId,
@@ -130,6 +151,15 @@ public class PandaScoreMatchResultSyncService {
                         "먼저 경기 등록을 해야 결과를 연결할 수 있습니다."
                 ));
                 continue;
+            }
+
+            // BO·대회 식별 키 보강 — 외부 응답에 값이 없으면 기존 값 유지
+            Integer bestOf = BestOf.fromPandaScore(pandaMatch.matchType(), pandaMatch.numberOfGames());
+            if (bestOf != null) {
+                match.setBestOf(bestOf);
+            }
+            if (pandaMatch.tournament() != null && pandaMatch.tournament().id() != null) {
+                match.setExternalTournamentId(pandaMatch.tournament().id());
             }
 
             InternationalCompetitionType competitionType = detectInternationalCompetitionType(pandaMatch).orElse(null);

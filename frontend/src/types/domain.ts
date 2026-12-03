@@ -310,6 +310,8 @@ export interface MatchResponse {
   teamB: TeamSummary
   tournamentName: string
   stage: string
+  // BO 수 — 미상이면 응답에서 생략
+  bestOf?: number | null
   scheduledAt: string
   status: MatchStatus
   externalId: string | null
@@ -317,6 +319,201 @@ export interface MatchResponse {
   lastSyncedAt: string | null
   detailSummary: MatchExternalDetailSummaryResponse | null
   result: MatchResultResponse | null
+  // 대진표/스위스 표시가 켜진 단계 id — 표시 안 하면 생략
+  stageId?: number | null
+}
+
+// 대회 단계 표시 방식
+export type StageDisplayType = 'NONE' | 'SWISS' | 'BRACKET'
+
+// 어드민 대회 단계 목록 행
+export interface AdminStageResponse {
+  id: number
+  externalTournamentId: number
+  leagueName: string
+  seriesName: string | null
+  stageName: string
+  hasBracket: boolean
+  displayType: StageDisplayType
+  swissWinTarget: number | null
+  swissLossTarget: number | null
+  bracketSyncedAt: string | null
+  matchCount: number
+}
+
+export interface StageUpdateRequest {
+  displayType: StageDisplayType
+  swissWinTarget?: number
+  swissLossTarget?: number
+}
+
+// 단계 등록·복구 결과
+export type StageRegistrationStatus = 'CREATED' | 'UPDATED' | 'SKIPPED' | 'REJECTED' | 'FAILED'
+
+export interface StageRegisterResponse {
+  status: StageRegistrationStatus
+  stage: AdminStageResponse
+}
+
+export interface StageBackfillResponse {
+  createdCount: number
+  updatedCount: number
+  skippedCount: number
+  failedCount: number
+  items: {
+    externalTournamentId: number
+    status: StageRegistrationStatus
+    stageId: number | null
+    message: string | null
+  }[]
+}
+
+// 공개 대회 단계 메타
+export interface StageResponse {
+  id: number
+  leagueName: string
+  seriesName: string | null
+  stageName: string
+  displayType: StageDisplayType
+}
+
+// 스위스 전적 칸 — 경기 전 전적이 wins-losses 인 경기들
+export interface SwissBucketResponse {
+  wins: number
+  losses: number
+  matches: MatchResponse[]
+}
+
+// UNKNOWN — 데이터 누락·이상으로 확정 불가 (확인 중)
+export type SwissTeamStatus = 'QUALIFIED' | 'ELIMINATED' | 'ALIVE' | 'UNKNOWN'
+
+// 스위스 데이터 완전성 — 원본 스냅샷과 로컬 경기 대조 결과
+export type CoverageStatus = 'UNKNOWN' | 'INCOMPLETE' | 'COMPLETE'
+
+export interface SwissTeamStatusResponse {
+  team: TeamSummary
+  wins: number
+  losses: number
+  status: SwissTeamStatus
+}
+
+// 대진표 — 구역, 진출 유형·출처
+export type BracketSection = 'UPPER' | 'LOWER' | 'FINAL'
+export type BracketOutcome = 'WINNER' | 'LOSER'
+export type EdgeOrigin = 'AUTO' | 'ADMIN'
+
+// 팀 줄 표시 문구 (어드민 입력)
+export interface BracketSlotResponse {
+  slotIndex: number
+  label: string
+}
+
+// 진출 간선 — targetSlotIndex 가 null 이면 팀 줄 미확정 (카드 중앙 연결)
+export interface BracketEdgeResponse {
+  id: number
+  sourceNodeId: number
+  targetNodeId: number
+  outcome: BracketOutcome
+  // 어드민 응답에만 값이 있음 (공개 응답은 null)
+  origin: EdgeOrigin | null
+  targetSlotIndex: number | null
+}
+
+export interface BracketNodeResponse {
+  id: number
+  roundLabel: string
+  sequence: number | null
+  section: BracketSection
+  column: number
+  row: number
+  bestOf: number | null
+  scheduledAt: string | null
+  // 가져온 경기가 있을 때만 (미정 TBD 노드는 null)
+  match: MatchResponse | null
+  // 경기 연결 출처 — 어드민 응답에서 연결 경기가 있을 때만 값이 있음 (공개 응답은 null)
+  matchOrigin: MatchLinkOrigin | null
+  slots: BracketSlotResponse[]
+}
+
+// 노드-경기 연결 출처 — AUTO: 동기화 자동 연결, ADMIN: 어드민 수동 연결 (재동기화로 덮어쓰지 않음)
+export type MatchLinkOrigin = 'AUTO' | 'ADMIN'
+
+// 수동 연결 후보 경기 (같은 tournament) — linkedNodeId 가 있으면 이미 그 노드에 연결됨
+export interface BracketMatchCandidate {
+  id: number
+  scheduledAt: string
+  teamAName: string
+  teamBName: string
+  status: MatchStatus
+  linkedNodeId: number | null
+}
+
+export interface BracketResponse {
+  stageId: number
+  stageName: string
+  syncedAt: string | null
+  nodes: BracketNodeResponse[]
+  edges: BracketEdgeResponse[]
+}
+
+export interface BracketSyncResponse {
+  hasBracket: boolean
+  created: number
+  updated: number
+  missingExternalIds: number[]
+  rejectedReasons: string[]
+}
+
+export interface SwissStandingResponse {
+  stageId: number
+  leagueName: string
+  seriesName: string | null
+  stageName: string
+  winTarget: number
+  lossTarget: number
+  buckets: SwissBucketResponse[]
+  teams: SwissTeamStatusResponse[]
+  warnings: string[]
+  coverageStatus: CoverageStatus
+}
+
+// 원본 스냅샷 동기화 결과 (어드민) — REJECTED 면 기존 스냅샷 유지
+export interface StageSourceSyncResponse {
+  status: 'SYNCED' | 'REJECTED'
+  totalMatches: number
+  tbdMatches: number
+  cancelledMatches: number
+  syncedAt: string | null
+  reasons: string[]
+}
+
+export type CoverageIssueType =
+  | 'MISSING_LOCAL'
+  | 'MISSING_RESULT'
+  | 'WINNER_MISMATCH'
+  | 'WINNER_UNVERIFIABLE'
+  | 'EXTRA_LOCAL'
+
+export interface CoverageIssue {
+  type: CoverageIssueType
+  externalMatchId: number | null
+  localMatchId: number | null
+  message: string
+}
+
+export interface CoverageExcluded {
+  externalMatchId: number
+  reason: 'TBD' | 'CANCELLED'
+}
+
+// 완전성 상세 (어드민 전용)
+export interface StageCoverageResponse {
+  stageId: number
+  status: CoverageStatus
+  sourceSyncedAt: string | null
+  sourceMatches: number
+  issues: CoverageIssue[]
+  excluded: CoverageExcluded[]
 }
 
 export type PandaScorePreviewStatus =
